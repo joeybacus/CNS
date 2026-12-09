@@ -4,7 +4,7 @@
  * This script lives in the MASTERFILE Google Sheet. It:
  *   • keeps the Users tab (consultants, residents, admins) and their access codes,
  *   • writes every evaluation to the masterfile (the one true record),
- *   • on request ("My Google Sheet" on the website) builds a person's own Google Sheet
+ *   • at a person's first grade (given or received) builds their own Google Sheet
  *     (in the "CNS Grading Sheets" Drive folder); after that it is updated after every new or changed grade,
  *   • answers the CNS website (Web App), and
  *   • builds the Google Form version of each grading sheet and syncs its answers the same way.
@@ -17,8 +17,9 @@
  * After changing this code: Deploy → Manage deployments → Edit → Version: New version → Deploy.
  */
 
-const SCRIPT_VERSION = 4; // 2: own sheets made on request; 3: existing own sheets update after every grade (in the background);
-                          // 4: the Google Form asks for the evaluator's name (someone may be signed in with another person's account)
+const SCRIPT_VERSION = 5; // 2: own sheets made on request; 3: existing own sheets update after every grade (in the background);
+                          // 4: the Google Form asks for the evaluator's name (someone may be signed in with another person's account);
+                          // 5: own sheets are made automatically at a person's first grade (given or received)
 const YEAR_LEVELS = ['1st year', '2nd year', '3rd year', '4th year'];
 const ROLES = ['Admin', 'Consultant', 'Resident'];
 
@@ -129,7 +130,7 @@ function handle_(body) {
       finally { lock.releaseLock(); }
     }
     if (action === 'syncOwn') {
-      // Sent by the website right after a save, without waiting for it: brings the existing own sheets up to date.
+      // Sent by the website right after a save, without waiting for it: makes or updates the own sheets.
       if (user.role === 'Resident') return { ok: false, error: 'Residents cannot grade.' };
       const lock = LockService.getScriptLock(); lock.waitLock(30000);
       try { return { ok: true, updated: syncOwnSheets_(body.id, body.prevResident) }; }
@@ -204,7 +205,7 @@ function addUser_(d) {
 }
 
 /**
- * The person's own Google Sheet, made the first time they ask for it ("My Google Sheet" on the website)
+ * The person's own Google Sheet, made at their first grade (or when they click "My Google Sheet" on the website)
  * and shared with them as a viewer. Each request rewrites it from the masterfile, so it never drifts.
  */
 function refreshOwnSheet_(u) {
@@ -228,8 +229,8 @@ function ownRows_(u) {
 }
 
 /**
- * After a grade is saved: rewrites the own sheets that already exist for the evaluator and the resident
- * (and the previous resident or evaluator, if that was changed). People who never opened "My Google Sheet" have none.
+ * After a grade is saved: makes (first grade) or rewrites the own sheets of the evaluator and the resident, if they
+ * are in the Users tab. A previous resident or evaluator (the name was changed) is rewritten only if they have a sheet.
  */
 function syncOwnSheets_(id, prevResident, prevEmail) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.oral);
@@ -241,8 +242,10 @@ function syncOwnSheets_(id, prevResident, prevEmail) {
   if (!row) return 0;
   const users = allUsers_();
   const keys = [nameKey_(row[COL.resident]), nameKey_(prevResident)].filter(Boolean);
-  const emails = [String(row[COL.email]).toLowerCase(), String(prevEmail || '').toLowerCase()].filter(Boolean);
-  const who = users.filter(u => u.sheetId && (emails.indexOf(u.email) >= 0 || (u.role === 'Resident' && keys.indexOf(nameKey_(u.name)) >= 0)));
+  const email = String(row[COL.email]).toLowerCase(), key = nameKey_(row[COL.resident]);
+  const emails = [email, String(prevEmail || '').toLowerCase()].filter(Boolean);
+  const isNow = u => u.email === email || (u.role === 'Resident' && nameKey_(u.name) === key);
+  const who = users.filter(u => isNow(u) || (u.sheetId && (emails.indexOf(u.email) >= 0 || (u.role === 'Resident' && keys.indexOf(nameKey_(u.name)) >= 0))));
   who.forEach(u => { try { refreshOwnSheet_(u); } catch (e) { console.warn('Own sheet of ' + u.email + ': ' + e); } });
   return who.length;
 }
@@ -346,7 +349,7 @@ function saveOral_(rec, user, source, responseId, fromForm) {
     total, String(rec.comments || ''), old && !fromForm ? old[COL.source] : source, old ? now : '', old ? old[COL.response] : (responseId || ''),
   ]);
 
-  // Only the masterfile is written here; existing own sheets are updated just after (syncOwnSheets_).
+  // Only the masterfile is written here; own sheets are made or updated just after (syncOwnSheets_).
   if (rowIdx > 0) master.getRange(rowIdx, 1, 1, row.length).setValues([row]);
   else master.appendRow(row);
   return rowToRecord_(row);

@@ -707,7 +707,7 @@ async function renderPeople() {
   });
 }
 
-/* ================================================================ my Google Sheet (made / refreshed on request) */
+/* ================================================================ my Google Sheet (made at the first grade; the button opens / refreshes it) */
 
 async function openMySheet(btn) {
   if (conn.get()?.demo) { toast('The demo has no Google Sheets. Sign in to your program to get yours.'); return; }

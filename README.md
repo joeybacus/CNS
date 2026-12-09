@@ -2,7 +2,7 @@
 
 A website for grading neurology residents. Consultants fill in score sheets on the website (or a Google Form),
 and every grade goes into the **Masterfile** Google Sheet, where the program sees every consultant's grades.
-Anyone who wants their own Google Sheet clicks **My Google Sheet** on the website once to make it. From then on it
+Everyone gets their own Google Sheet automatically at their first grade (given or received). From then on it
 updates by itself a few seconds after every new or changed grade (website or Google Form). Consultants get the grades
 they gave, residents the grades they received. The evaluations list can be filtered by name, grading sheet, year
 level and date range.
@@ -40,7 +40,7 @@ Live site (after publishing): `https://joeybacus.github.io/CNS/`
 
 | Role | Can |
 |---|---|
-| **Consultant** | Grade residents, change their own grades, print, get their own Google Sheet on request |
+| **Consultant** | Grade residents, change their own grades, print, get their own Google Sheet (made at their first grade) |
 | **Resident** | See the grades they received (read only) |
 | **Admin** | Everything above, plus **Masterfile** (all grades, averages per resident) and **People** (add users, invite links) |
 
@@ -64,8 +64,9 @@ Drive folder "CNS Grading Sheets"
 ```
 
 Saving only writes the masterfile, so it stays fast and is the single source of truth. A person's own sheet is
-made only when they click **My Google Sheet**, is shared with them as **view only**, and is rewritten from the
-masterfile after each of their grades is saved (and whenever they click the button), so it never drifts.
+made a few seconds after their first grade (or when they click **My Google Sheet**), is shared with them as
+**view only**, and is rewritten from the masterfile after each of their grades is saved (and whenever they click the
+button), so it never drifts. Residents get one only if they are in the Users tab under the same name.
 View only applies to the sheet itself: consultants still change their grades on the website, because the script
 writes for them as the masterfile's owner.
 
@@ -78,7 +79,7 @@ writes for them as the masterfile's owner.
 5. **Deploy → New deployment → ⚙ Web app**. *Execute as:* **Me**. *Who has access:* **Anyone**. **Deploy**, then copy the
    **Web app URL** (ends in `/exec`). This is the **program link** — keep it private.
 6. Open the CNS website, paste the program link, your email and your access code → **Sign in**.
-7. **People → Add a person** for each consultant and resident. Each gets an access code (their own sheet is made when they first click **My Google Sheet**).
+7. **People → Add a person** for each consultant and resident. Each gets an access code (their own sheet is made at their first grade, given or received).
    Send each one their **Invite link** privately.
 
 After changing `Code.gs`: **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy** (the link stays the same).
