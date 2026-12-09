@@ -1,6 +1,6 @@
-import { call, conn, takeSetupLink, makeSetupLink, startDemo, localDate, newId } from './api.js?v=5';
-import { ORAL_EXAM, totalOf, countDone, fmt } from './forms/oral-exam.js?v=5';
-import { SHEETS, YEAR_LEVELS } from './forms/registry.js?v=5';
+import { call, conn, takeSetupLink, makeSetupLink, startDemo, localDate, newId } from './api.js?v=6';
+import { ORAL_EXAM, totalOf, countDone, fmt } from './forms/oral-exam.js?v=6';
+import { SHEETS, YEAR_LEVELS } from './forms/registry.js?v=6';
 
 /* ================================================================ tiny helpers */
 
@@ -364,7 +364,7 @@ function recordRows(recs) {
       <span class="rec__main">
         <b>${esc(r.resident)}</b>
         <small>${esc(r.yearLevel)} · ${esc((SHEETS.find(x => x.key === (r.form || 'oral')) || SHEETS[0]).title)} · ${esc(prettyDate(r.date))}</small>
-        <small class="muted">Evaluator: ${esc(r.evaluator)}${r.source === 'Google Form' ? ' · via Google Form' : ''}${r.editedAt ? ' · edited' : ''}</small>
+        <small class="muted">Evaluator: ${esc(r.evaluator)}${/^Google Form/.test(r.source) ? ' · via ' + esc(r.source) : ''}${r.editedAt ? ' · edited' : ''}</small>
       </span>
       <span class="rec__go">${icon('back', 'flip')}</span>
     </a>`).join('');
@@ -415,7 +415,7 @@ function drawOral(st, canEdit) {
     ${rec && !editing ? `<div class="card submitted">
       <span class="submitted__check">${icon('check')}</span>
       <div><b>Submitted${rec.editedAt ? ' · last changed ' + esc(prettyDateTime(rec.editedAt)) : ''}</b>
-      <span>Evaluator: <strong>${esc(rec.evaluator)}</strong> · ${esc(prettyDate(rec.date))}${rec.source === 'Google Form' ? ' · via Google Form' : ''}</span></div>
+      <span>Evaluator: <strong>${esc(rec.evaluator)}</strong> · ${esc(prettyDate(rec.date))}${/^Google Form/.test(rec.source || '') ? ' · via ' + esc(rec.source) : ''}</span></div>
     </div>` : ''}
 
     <section class="card ident">

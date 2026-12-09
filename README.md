@@ -86,14 +86,18 @@ If you type people straight into the Users tab instead, run **fillCodes** once t
 
 ### The Google Form option
 
-The form has the same 10 criteria (each choice shows its score), the resident's name, year level and comments.
-It collects the respondent's verified Google email, so the script knows which consultant answered:
+The form has the same 10 criteria (each choice shows its score), **Name of evaluator** (a list of the consultants
+and admins in the Users tab), the resident's name, year level and comments. Its top asks everyone to sign in with
+the Google account registered in CNS.
 
+- **The evaluator is the name chosen in the form**, not the signed-in account: a consultant using a colleague's phone
+  just picks their own name. When the two differ, Source says "Google Form (sent from Dr. X's account)".
 - The answer is written to the **Masterfile**, exactly like a website submission (Source = "Google Form"),
   and the consultant's and resident's own sheets update right after.
-- Editing a form response later updates the same row.
+- Editing a form response later updates the same row — choosing a different evaluator name moves the grade to them.
 - A form grade can also be changed or printed on the website.
-- A consultant whose email isn't in the Users tab is still recorded, marked "(not in Users tab)".
+- Adding a consultant on the website adds them to the form's list. If you type consultants straight into the
+  Users tab, run **refreshFormEvaluators** once.
 
 The website shows **Use the Google Form instead** on the home page once the form exists.
 

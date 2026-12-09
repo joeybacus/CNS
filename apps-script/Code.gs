@@ -17,7 +17,8 @@
  * After changing this code: Deploy → Manage deployments → Edit → Version: New version → Deploy.
  */
 
-const SCRIPT_VERSION = 3; // 2: own sheets made on request; 3: existing own sheets update after every grade (in the background)
+const SCRIPT_VERSION = 4; // 2: own sheets made on request; 3: existing own sheets update after every grade (in the background);
+                          // 4: the Google Form asks for the evaluator's name (someone may be signed in with another person's account)
 const YEAR_LEVELS = ['1st year', '2nd year', '3rd year', '4th year'];
 const ROLES = ['Admin', 'Consultant', 'Resident'];
 
@@ -198,6 +199,7 @@ function addUser_(d) {
   if (findUser_(email)) throw new Error(email + ' is already a user.');
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.users);
   sh.appendRow([name, email, role, role === 'Resident' ? (d.yearLevel || '') : '', newCode_(), '', new Date()]);
+  if (role !== 'Resident') { try { refreshFormEvaluators(); } catch (e) { console.warn('Form evaluator list: ' + e); } }
   return findUser_(email);
 }
 
@@ -227,9 +229,9 @@ function ownRows_(u) {
 
 /**
  * After a grade is saved: rewrites the own sheets that already exist for the evaluator and the resident
- * (and the previous resident, if the name was changed). People who never opened "My Google Sheet" have none.
+ * (and the previous resident or evaluator, if that was changed). People who never opened "My Google Sheet" have none.
  */
-function syncOwnSheets_(id, prevResident) {
+function syncOwnSheets_(id, prevResident, prevEmail) {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.oral);
   let row = null;
   if (id && sh.getLastRow() > 1) {
@@ -239,8 +241,8 @@ function syncOwnSheets_(id, prevResident) {
   if (!row) return 0;
   const users = allUsers_();
   const keys = [nameKey_(row[COL.resident]), nameKey_(prevResident)].filter(Boolean);
-  const email = String(row[COL.email]).toLowerCase();
-  const who = users.filter(u => u.sheetId && (u.email === email || (u.role === 'Resident' && keys.indexOf(nameKey_(u.name)) >= 0)));
+  const emails = [String(row[COL.email]).toLowerCase(), String(prevEmail || '').toLowerCase()].filter(Boolean);
+  const who = users.filter(u => u.sheetId && (emails.indexOf(u.email) >= 0 || (u.role === 'Resident' && keys.indexOf(nameKey_(u.name)) >= 0)));
   who.forEach(u => { try { refreshOwnSheet_(u); } catch (e) { console.warn('Own sheet of ' + u.email + ': ' + e); } });
   return who.length;
 }
@@ -299,8 +301,11 @@ function listFor_(user) {
   return all.filter(r => r.evaluatorEmail === user.email);
 }
 
-/** Creates or updates one Oral Exam evaluation everywhere it belongs. */
-function saveOral_(rec, user, source, responseId) {
+/**
+ * Creates or updates one Oral Exam evaluation everywhere it belongs.
+ * fromForm: the evaluator comes from the form's "Name of evaluator" answer, so an edited response may change it.
+ */
+function saveOral_(rec, user, source, responseId, fromForm) {
   const master = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.oral);
   const resident = String(rec.resident || '').trim();
   if (!resident) throw new Error('The resident\'s name is missing.');
@@ -324,7 +329,7 @@ function saveOral_(rec, user, source, responseId) {
   }
   // New evaluations carry an id made by the website, so a save sent twice (lost reply, retry) stays one row.
   if (rec.id && !/^OE-[\w-]{6,40}$/.test(String(rec.id))) throw new Error('Bad evaluation id.');
-  if (old && user.role !== 'Admin' && String(old[COL.email]).toLowerCase() !== user.email) {
+  if (old && !fromForm && user.role !== 'Admin' && String(old[COL.email]).toLowerCase() !== user.email) {
     throw new Error('Only the consultant who gave this grade can change it.');
   }
 
@@ -335,10 +340,10 @@ function saveOral_(rec, user, source, responseId) {
     old ? old[COL.date] : Utilities.formatDate(now, tz_(), 'yyyy-MM-dd'),
     resident,
     String(rec.yearLevel || ''),
-    old ? old[COL.evaluator] : user.name,
-    old ? old[COL.email] : user.email,
+    old && !fromForm ? old[COL.evaluator] : user.name,
+    old && !fromForm ? old[COL.email] : user.email,
   ].concat(scores).concat([
-    total, String(rec.comments || ''), old ? old[COL.source] : source, old ? now : '', old ? old[COL.response] : (responseId || ''),
+    total, String(rec.comments || ''), old && !fromForm ? old[COL.source] : source, old ? now : '', old ? old[COL.response] : (responseId || ''),
   ]);
 
   // Only the masterfile is written here; existing own sheets are updated just after (syncOwnSheets_).
@@ -358,12 +363,11 @@ function ownTab_(sheetId) {
 function createOralExamForm() {
   if (getSetting_('Oral Exam form ID')) throw new Error('The form already exists: ' + getSetting_('Oral Exam form') + ' (clear the three "Oral Exam form" rows in Settings to make a new one).');
   const form = FormApp.create('CNS — ' + ORAL.title);
-  form.setDescription('Philippine Neurological Association · Adult Neurology Specialty Board — Assessment Tool for ORAL EXAMINATION Version 2.\n' +
-    'In each row, choose the level that matches the trainee. The total is computed for you, and the grade goes to the CNS masterfile. ' +
-    'You can edit your answers later from the link in your confirmation, or on the CNS website.');
+  form.setDescription(FORM_DESCRIPTION);
   try { form.setEmailCollectionType(FormApp.EmailCollectionType.VERIFIED); } catch (e) { form.setCollectEmail(true); }
   form.setAllowResponseEdits(true);
   form.setProgressBar(false);
+  form.addListItem().setTitle(EVALUATOR_Q).setHelpText(EVALUATOR_HELP).setChoiceValues(evaluatorNames_()).setRequired(true);
   form.addTextItem().setTitle('Name of the resident').setRequired(true);
   form.addListItem().setTitle('Year level').setChoiceValues(YEAR_LEVELS).setRequired(true);
   const texts = ORAL_TEXTS_();
@@ -386,6 +390,39 @@ function createOralExamForm() {
 }
 
 const FORM_THANKS = 'Thank you. The grade is saved to the CNS masterfile and your own Google Sheet. You can also see and change it on the CNS website.';
+const FORM_DESCRIPTION = 'Philippine Neurological Association · Adult Neurology Specialty Board — Assessment Tool for ORAL EXAMINATION Version 2.\n\n' +
+  'IMPORTANT: Sign in with YOUR OWN Google account — the email registered in the CNS masterfile (the same one you use on the CNS website). ' +
+  'If you are using someone else\'s phone or computer, switch to your account first (tap the account name at the top → Switch account). ' +
+  'Either way, choose your own name under "Name of evaluator": the grade is recorded under that name.\n\n' +
+  'In each row, choose the level that matches the trainee. The total is computed for you, and the grade goes to the CNS masterfile. ' +
+  'You can edit your answers later from the link in your confirmation, or on the CNS website.';
+const EVALUATOR_Q = 'Name of evaluator';
+const EVALUATOR_HELP = 'Choose YOUR name, even if this phone is signed in to another person\'s account. The grade is recorded under the name you choose.';
+
+/** Consultants and admins in the Users tab, A to Z: the choices for "Name of evaluator". */
+function evaluatorNames_() {
+  const names = allUsers_().filter(u => u.role !== 'Resident' && u.name).map(u => u.name);
+  return names.length ? names.sort((a, b) => a.localeCompare(b)) : ['(no consultants yet)'];
+}
+
+/**
+ * Run after typing consultants straight into the Users tab (adding one on the website does this by itself):
+ * brings the form's "Name of evaluator" choices up to date. The first run (script version 4) also adds the
+ * question and the sign-in notice to the existing form.
+ */
+function refreshFormEvaluators() {
+  const id = getSetting_('Oral Exam form ID');
+  if (!id) return;
+  const form = FormApp.openById(id);
+  const found = form.getItems(FormApp.ItemType.LIST).filter(i => i.getTitle() === EVALUATOR_Q)[0];
+  let item = found ? found.asListItem() : null;
+  if (!item) {
+    item = form.addListItem().setTitle(EVALUATOR_Q).setHelpText(EVALUATOR_HELP).setRequired(true);
+    form.moveItem(item.getIndex(), 0);
+  }
+  item.setChoiceValues(evaluatorNames_());
+  form.setDescription(FORM_DESCRIPTION);
+}
 
 /** Run once after updating to script version 2: brings the existing form's wording in line (grades go to the masterfile). */
 function refreshFormText() {
@@ -407,13 +444,20 @@ function onOralFormSubmit(e) {
     const a = String(answers[c[1] + ' (' + c[2] + ')'] || '');
     rec.scores[c[0]] = parseFloat(a);
   });
-  let user = findUser_(email);
-  if (!user) user = { name: (email || 'Unknown') + ' (not in Users tab)', email: email, role: 'Consultant' };
+  // The evaluator is the name chosen in the form; the signed-in account is only a fallback
+  // (a consultant may be using a colleague's phone that is signed in to the colleague's account).
+  const account = findUser_(email);
+  const chosen = nameKey_(answers[EVALUATOR_Q]);
+  const named = chosen ? allUsers_().filter(u => u.role !== 'Resident' && nameKey_(u.name) === chosen)[0] : null;
+  let user = named || account;
+  if (!user) user = { name: String(answers[EVALUATOR_Q] || email || 'Unknown') + ' (not in Users tab)', email: email, role: 'Consultant' };
+  let source = 'Google Form';
+  if (user.email !== email) source += ' (sent from ' + (account ? account.name + '\'s' : 'another') + ' account)';
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
   try {
     const before = rowByResponse_(resp.getId());
-    const saved = saveOral_(rec, user, 'Google Form', resp.getId());
-    syncOwnSheets_(saved.id, before ? before[COL.resident] : '');
+    const saved = saveOral_(rec, user, source, resp.getId(), true);
+    syncOwnSheets_(saved.id, before ? before[COL.resident] : '', before ? before[COL.email] : '');
   }
   finally { lock.releaseLock(); }
 }
