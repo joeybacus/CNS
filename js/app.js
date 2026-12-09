@@ -214,7 +214,7 @@ async function renderHome() {
       <div>
         <p class="eyebrow">${esc(new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric' }))}</p>
         <h1>${greeting()}, ${esc(firstName(u.name))}</h1>
-        <p class="muted">${role === 'Resident' ? `Your grades from the consultants${u.yearLevel ? ' · ' + esc(u.yearLevel) : ''}.` : 'Grade a resident on the website, or use the Google Form — both land in your sheet and the masterfile.'}</p>
+        <p class="muted">${role === 'Resident' ? `Your grades from the consultants${u.yearLevel ? ' · ' + esc(u.yearLevel) : ''}.` : 'Grade a resident on the website, or use the Google Form — both land in the masterfile.'}</p>
       </div>
       <div class="hero__stats">
         <div class="stat"><b>${recs.length}</b><span>${role === 'Resident' ? 'evaluations' : role === 'Admin' ? 'in masterfile' : 'graded'}</span></div>
@@ -230,7 +230,7 @@ async function renderHome() {
       </a>
       ${info.formUrl ? `<a class="card quick__alt" href="${esc(info.formUrl)}" target="_blank" rel="noopener">
         <span class="quick__icon alt">${icon('form')}</span>
-        <span><b>Use the Google Form instead</b><small>Same score sheet; answers sync to your sheet and the masterfile</small></span>
+        <span><b>Use the Google Form instead</b><small>Same score sheet; answers sync to the masterfile</small></span>
         ${icon('ext', 'trail')}</a>` : `<div class="card quick__alt muted-card">
         <span class="quick__icon alt">${icon('form')}</span>
         <span><b>Google Form option</b><small>${info.demo ? 'Not in the demo' : 'The admin hasn’t made the form yet'}</small></span></div>`}
@@ -252,7 +252,7 @@ async function renderHome() {
       <div class="section-head">
         <h2>${listTitle}</h2>
         <div class="row">
-          ${u.sheetUrl ? `<a class="btn ghost small" href="${esc(u.sheetUrl)}" target="_blank" rel="noopener">${icon('sheet')} My Google Sheet</a>` : ''}
+          <button class="btn ghost small" data-mysheet title="Builds or refreshes your own copy from the masterfile">${icon('sheet')} My Google Sheet</button>
           ${role === 'Admin' && info.masterUrl ? `<a class="btn ghost small" href="${esc(info.masterUrl)}" target="_blank" rel="noopener">${icon('table')} Masterfile</a>` : ''}
         </div>
       </div>
@@ -448,7 +448,7 @@ function drawOral(st, canEdit) {
       S.dirty = false;
       const i = S.records.findIndex(x => x.id === r.record.id);
       if (i >= 0) S.records[i] = r.record; else S.records.unshift(r.record);
-      toast(rec ? 'Changes saved to your sheet and the masterfile.' : 'Submitted to your sheet and the masterfile.', 'good');
+      toast(rec ? 'Changes saved to the masterfile.' : 'Submitted to the masterfile.', 'good');
       if (!rec) { history.replaceState(null, '', '#/oral/' + encodeURIComponent(r.record.id)); lastHash = location.hash; }
       drawOral({ rec: r.record, mode: 'view', draft: structuredClone(r.record) }, canEdit);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -616,6 +616,25 @@ async function renderPeople() {
   });
 }
 
+/* ================================================================ my Google Sheet (made / refreshed on request) */
+
+async function openMySheet(btn) {
+  if (conn.get()?.demo) { toast('The demo has no Google Sheets. Sign in to your program to get yours.'); return; }
+  // Open the tab now, while the click still counts, so the browser doesn't block it after the wait
+  const w = window.open('about:blank', '_blank');
+  const label = btn.innerHTML;
+  btn.disabled = true; btn.textContent = 'Updating your sheet…';
+  try {
+    const r = await call('mySheet');
+    S.user.sheetUrl = r.url;
+    if (w) w.location.href = r.url; else location.href = r.url;
+    toast(`Your sheet is up to date (${r.count} grade${r.count === 1 ? '' : 's'}).`, 'good');
+  } catch (err) {
+    if (w) w.close();
+    toast(err.message, 'bad');
+  } finally { btn.disabled = false; btn.innerHTML = label; }
+}
+
 /* ================================================================ settings + pending sheets */
 
 function renderSettings() {
@@ -628,7 +647,7 @@ function renderSettings() {
       <div class="kv"><span>Signed in as</span><b>${esc(S.user.name)} · ${esc(S.user.role)}</b></div>
       <div class="kv"><span>Email</span><b>${esc(S.user.email)}</b></div>
       <div class="kv"><span>Program</span><b>${esc(S.info?.program || '')}</b></div>
-      ${S.user.sheetUrl ? `<div class="kv"><span>Your Google Sheet</span><a href="${esc(S.user.sheetUrl)}" target="_blank" rel="noopener">Open ${icon('ext')}</a></div>` : ''}
+      <div class="kv"><span>Your Google Sheet</span><button class="link" data-mysheet>Open (refreshes it) ${icon('ext')}</button></div>
       <div class="kv"><span>Connection</span><b>${c.demo ? 'Demo (this browser only)' : 'Masterfile Web App · script v' + esc(S.info?.version || '?')}</b></div>
     </section>
     <section class="card stack">
@@ -660,7 +679,7 @@ function renderPending(key) {
     <div class="card empty tall">
       <span class="sheet__icon big">${icon(s.icon)}</span>
       <h1>${esc(s.title)}</h1>
-      <p class="muted">This grading sheet is waiting for its criteria. Once they're in, it will work like the Oral Examination: click a box per row, the total adds up, and it saves to your sheet and the masterfile — with a Google Form option.</p>
+      <p class="muted">This grading sheet is waiting for its criteria. Once they're in, it will work like the Oral Examination: click a box per row, the total adds up, and it saves to the masterfile — with a Google Form option.</p>
       <a class="btn" href="#/">Back home</a>
     </div>
   </div>`;
@@ -673,6 +692,7 @@ async function start() {
   takeSetupLink();
   window.addEventListener('hashchange', route);
   window.addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('click', e => { if (e.target.closest('[data-mysheet]')) openMySheet(e.target.closest('[data-mysheet]')); });
   window.addEventListener('afterprint', () => { $('#printout').innerHTML = ''; });
   const c = conn.get();
   document.getElementById('boot')?.remove();

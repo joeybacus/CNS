@@ -1,8 +1,9 @@
 # CNS — Neurology Residency Grading
 
 A website for grading neurology residents. Consultants fill in score sheets on the website (or a Google Form),
-and every grade goes into **their own Google Sheet**, the **resident's own Google Sheet**, and the **Masterfile**
-Google Sheet where the program sees every consultant's grades.
+and every grade goes into the **Masterfile** Google Sheet, where the program sees every consultant's grades.
+Anyone who wants their own Google Sheet clicks **My Google Sheet** on the website: it is made the first time and
+refreshed from the masterfile on every click (consultants get the grades they gave, residents the grades they received).
 
 Built like Life Dashboard (same look, plain HTML/CSS/JS, no build step, hosted free on GitHub Pages),
 started fresh: no workouts, to-do list or neurology panel.
@@ -37,7 +38,7 @@ Live site (after publishing): `https://joeybacus.github.io/CNS/`
 
 | Role | Can |
 |---|---|
-| **Consultant** | Grade residents, change their own grades, print, open their own Google Sheet |
+| **Consultant** | Grade residents, change their own grades, print, get their own Google Sheet on request |
 | **Resident** | See the grades they received (read only) |
 | **Admin** | Everything above, plus **Masterfile** (all grades, averages per resident) and **People** (add users, invite links) |
 
@@ -60,7 +61,9 @@ Drive folder "CNS Grading Sheets"
 └── CNS — Oral Examination Score Sheet   (the Google Form)
 ```
 
-Each person's own sheet is shared with them as **view only**, so the masterfile stays the single source of truth.
+Saving only writes the masterfile, so it stays fast and is the single source of truth. A person's own sheet is
+made only when they click **My Google Sheet**, is shared with them as **view only**, and is rewritten from the
+masterfile each time they click it (so it never drifts).
 
 ### Set up the Google side (once, about 10 minutes)
 
@@ -71,20 +74,20 @@ Each person's own sheet is shared with them as **view only**, so the masterfile 
 5. **Deploy → New deployment → ⚙ Web app**. *Execute as:* **Me**. *Who has access:* **Anyone**. **Deploy**, then copy the
    **Web app URL** (ends in `/exec`). This is the **program link** — keep it private.
 6. Open the CNS website, paste the program link, your email and your access code → **Sign in**.
-7. **People → Add a person** for each consultant and resident. Each gets an access code and their own Google Sheet.
+7. **People → Add a person** for each consultant and resident. Each gets an access code (their own sheet is made when they first click **My Google Sheet**).
    Send each one their **Invite link** privately.
 
 After changing `Code.gs`: **Deploy → Manage deployments → ✎ Edit → Version: New version → Deploy** (the link stays the same).
-If you type people straight into the Users tab instead, run **makeOwnSheets** once to give them codes and sheets.
+If you type people straight into the Users tab instead, run **fillCodes** once to give them access codes.
 
 ### The Google Form option
 
 The form has the same 10 criteria (each choice shows its score), the resident's name, year level and comments.
 It collects the respondent's verified Google email, so the script knows which consultant answered:
 
-- The answer is written to the **Masterfile**, the **consultant's own sheet**, and the **resident's own sheet** —
-  exactly like a website submission (Source = "Google Form").
-- Editing a form response later updates the same row everywhere.
+- The answer is written to the **Masterfile**, exactly like a website submission (Source = "Google Form"),
+  and shows up in own sheets the next time someone clicks **My Google Sheet**.
+- Editing a form response later updates the same row.
 - A form grade can also be changed or printed on the website.
 - A consultant whose email isn't in the Users tab is still recorded, marked "(not in Users tab)".
 

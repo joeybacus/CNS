@@ -134,6 +134,7 @@ function demo(body) {
       write(DEMO_KEY, db);
       return { ok: true, record: saved };
     }
+    case 'mySheet': return { ok: false, error: 'The demo has no Google Sheets.' };
     case 'users':
       if (user.role !== 'Admin') return { ok: false, error: 'Admins only.' };
       return { ok: true, users: db.users.map(u => ({ ...pub(u), code: u.code })) };

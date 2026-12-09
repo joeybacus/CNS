@@ -3,8 +3,9 @@
  * ---------------------------------------------------------------------------
  * This script lives in the MASTERFILE Google Sheet. It:
  *   • keeps the Users tab (consultants, residents, admins) and their access codes,
- *   • gives every user their own Google Sheet (in the "CNS Grading Sheets" Drive folder),
- *   • writes every evaluation to the masterfile AND to the evaluator's and the resident's own sheets,
+ *   • writes every evaluation to the masterfile (the one true record),
+ *   • on request ("My Google Sheet" on the website) builds or refreshes a person's own Google Sheet
+ *     (in the "CNS Grading Sheets" Drive folder) from the masterfile,
  *   • answers the CNS website (Web App), and
  *   • builds the Google Form version of each grading sheet and syncs its answers the same way.
  *
@@ -16,7 +17,7 @@
  * After changing this code: Deploy → Manage deployments → Edit → Version: New version → Deploy.
  */
 
-const SCRIPT_VERSION = 1;
+const SCRIPT_VERSION = 2; // 2: own sheets are made and refreshed on request only (saves touch the masterfile alone)
 const YEAR_LEVELS = ['1st year', '2nd year', '3rd year', '4th year'];
 const ROLES = ['Admin', 'Consultant', 'Resident'];
 
@@ -115,6 +116,11 @@ function handle_(body) {
 
     if (action === 'login') return { ok: true, user: publicUser_(user, true), info: info_(user) };
     if (action === 'list') return { ok: true, records: listFor_(user), info: info_(user) };
+    if (action === 'mySheet') {
+      const lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try { return Object.assign({ ok: true }, refreshOwnSheet_(user)); }
+      finally { lock.releaseLock(); }
+    }
     if (action === 'save') {
       if (user.role === 'Resident') return { ok: false, error: 'Residents cannot grade.' };
       const lock = LockService.getScriptLock(); lock.waitLock(20000);
@@ -172,11 +178,6 @@ function findUser_(email) {
   return allUsers_().filter(u => u.email === email)[0] || null;
 }
 
-function findResident_(name) {
-  const k = nameKey_(name);
-  return allUsers_().filter(u => u.role === 'Resident' && nameKey_(u.name) === k)[0] || null;
-}
-
 function auth_(email, code) {
   const u = findUser_(email);
   if (!u || !u.code || String(code || '').trim().toUpperCase() !== u.code.toUpperCase()) return null;
@@ -190,12 +191,33 @@ function addUser_(d) {
   if (findUser_(email)) throw new Error(email + ' is already a user.');
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.users);
   sh.appendRow([name, email, role, role === 'Resident' ? (d.yearLevel || '') : '', newCode_(), '', new Date()]);
-  const u = findUser_(email);
-  ensureOwnSheet_(u);
   return findUser_(email);
 }
 
-/** Makes (once) the user's own Google Sheet, shared with them as a viewer. Run "makeOwnSheets" after adding rows by hand. */
+/**
+ * The person's own Google Sheet, made the first time they ask for it ("My Google Sheet" on the website)
+ * and shared with them as a viewer. Each request rewrites it from the masterfile, so it never drifts.
+ */
+function refreshOwnSheet_(u) {
+  const sheetId = ensureOwnSheet_(u);
+  const sh = ownTab_(sheetId);
+  const rows = ownRows_(u);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, ORAL_HEAD.length).clearContent();
+  if (rows.length) sh.getRange(2, 1, rows.length, ORAL_HEAD.length).setValues(rows);
+  const when = Utilities.formatDate(new Date(), tz_(), 'MMM d, yyyy h:mm a');
+  sh.getRange(1, 1).setNote('Copied from the CNS masterfile on ' + when + '. Open "My Google Sheet" on the CNS website to refresh it.');
+  return { url: 'https://docs.google.com/spreadsheets/d/' + sheetId + '/edit', count: rows.length, refreshed: when };
+}
+
+/** Masterfile rows that belong in a person's own sheet: grades they gave, or (residents) grades they received. */
+function ownRows_(u) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.oral);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ORAL_HEAD.length).getValues().filter(r => r[COL.id]);
+  if (u.role === 'Resident') return rows.filter(r => nameKey_(r[COL.resident]) === nameKey_(u.name));
+  return rows.filter(r => String(r[COL.email]).toLowerCase() === u.email);
+}
+
 function ensureOwnSheet_(u) {
   if (u.sheetId) return u.sheetId;
   const ss = SpreadsheetApp.create('CNS grades — ' + u.name);
@@ -214,13 +236,10 @@ function ensureOwnSheet_(u) {
   return u.sheetId;
 }
 
-/** Run from the editor after typing users straight into the Users tab: fills codes and makes their sheets. */
-function makeOwnSheets() {
+/** Run from the editor after typing users straight into the Users tab: gives everyone without a code an access code. */
+function fillCodes() {
   const users = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.users);
-  allUsers_().forEach(u => {
-    if (!u.code) users.getRange(u.row, 5).setValue(newCode_());
-    ensureOwnSheet_(u);
-  });
+  allUsers_().forEach(u => { if (!u.code) users.getRange(u.row, 5).setValue(newCode_()); });
 }
 
 function newCode_() {
@@ -295,39 +314,10 @@ function saveOral_(rec, user, source, responseId) {
     total, String(rec.comments || ''), old ? old[COL.source] : source, old ? now : '', old ? old[COL.response] : (responseId || ''),
   ]);
 
+  // Only the masterfile is written here; own sheets copy from it when someone opens "My Google Sheet".
   if (rowIdx > 0) master.getRange(rowIdx, 1, 1, row.length).setValues([row]);
   else master.appendRow(row);
-
-  // Own sheets: the evaluator's and the resident's (and take it out of a previous resident's sheet if the name changed)
-  const evaluator = findUser_(row[COL.email]);
-  if (evaluator) upsertOwn_(ensureOwnSheet_(evaluator), row);
-  const res = findResident_(resident);
-  if (res) upsertOwn_(ensureOwnSheet_(res), row);
-  if (old && nameKey_(old[COL.resident]) !== nameKey_(resident)) {
-    const before = findResident_(old[COL.resident]);
-    if (before && before.sheetId) removeOwn_(before.sheetId, id);
-  }
   return rowToRecord_(row);
-}
-
-function upsertOwn_(sheetId, row) {
-  const sh = ownTab_(sheetId);
-  const n = sh.getLastRow();
-  if (n > 1) {
-    const ids = sh.getRange(2, 1, n - 1, 1).getValues();
-    for (let i = 0; i < ids.length; i++) {
-      if (String(ids[i][0]) === String(row[0])) { sh.getRange(i + 2, 1, 1, row.length).setValues([row]); return; }
-    }
-  }
-  sh.appendRow(row);
-}
-
-function removeOwn_(sheetId, id) {
-  const sh = ownTab_(sheetId);
-  const n = sh.getLastRow();
-  if (n < 2) return;
-  const ids = sh.getRange(2, 1, n - 1, 1).getValues();
-  for (let i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]) === String(id)) sh.deleteRow(i + 2);
 }
 
 function ownTab_(sheetId) {
@@ -342,7 +332,7 @@ function createOralExamForm() {
   if (getSetting_('Oral Exam form ID')) throw new Error('The form already exists: ' + getSetting_('Oral Exam form') + ' (clear the three "Oral Exam form" rows in Settings to make a new one).');
   const form = FormApp.create('CNS — ' + ORAL.title);
   form.setDescription('Philippine Neurological Association · Adult Neurology Specialty Board — Assessment Tool for ORAL EXAMINATION Version 2.\n' +
-    'In each row, choose the level that matches the trainee. The total is computed for you, and the grade goes to your own CNS sheet and the masterfile. ' +
+    'In each row, choose the level that matches the trainee. The total is computed for you, and the grade goes to the CNS masterfile. ' +
     'You can edit your answers later from the link in your confirmation, or on the CNS website.');
   try { form.setEmailCollectionType(FormApp.EmailCollectionType.VERIFIED); } catch (e) { form.setCollectEmail(true); }
   form.setAllowResponseEdits(true);
@@ -355,7 +345,7 @@ function createOralExamForm() {
     item.setChoiceValues(c[3].map((s, j) => s + ' — ' + ORAL.levels[j] + ': ' + texts[i][j]));
   });
   form.addParagraphTextItem().setTitle('Qualitative feedback / other comments');
-  form.setConfirmationMessage('Thank you. The grade is saved to your CNS sheet and the masterfile.');
+  form.setConfirmationMessage(FORM_THANKS);
 
   // Keep raw answers next to the masterfile too (a "Form responses" tab), then link the trigger
   try { form.setDestination(FormApp.DestinationType.SPREADSHEET, SpreadsheetApp.getActiveSpreadsheet().getId()); } catch (e) {}
@@ -366,6 +356,17 @@ function createOralExamForm() {
   const folderId = getSetting_('Folder ID');
   if (folderId) { try { DriveApp.getFileById(form.getId()).moveTo(DriveApp.getFolderById(folderId)); } catch (e) {} }
   safeToast_('Google Form created. Its link is in the Settings tab.');
+}
+
+const FORM_THANKS = 'Thank you. The grade is saved to the CNS masterfile. You can see it on the CNS website and in your own Google Sheet ("My Google Sheet").';
+
+/** Run once after updating to script version 2: brings the existing form's wording in line (grades go to the masterfile). */
+function refreshFormText() {
+  const id = getSetting_('Oral Exam form ID');
+  if (!id) throw new Error('No Oral Exam form yet. Run createOralExamForm first.');
+  const form = FormApp.openById(id);
+  form.setDescription(form.getDescription().replace('goes to your own CNS sheet and the masterfile', 'goes to the CNS masterfile'));
+  form.setConfirmationMessage(FORM_THANKS);
 }
 
 /** Trigger: a consultant submitted (or edited) the Google Form. */
