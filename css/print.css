@@ -1,6 +1,10 @@
 /* Print: only the paper form (#print) — laid out like the PNA Oral Examination sheet, to be signed. */
 @media print {
-  @page { size: A4 portrait; margin: 12mm 12mm 10mm; }
+  /* No top/bottom page margin: the browser then has no room for its own date, title, link and page number.
+     The white space comes back as padding on the form, repeated on every printed page. */
+  @page { size: A4 portrait; margin: 0 12mm; }
+  #printout .paper { padding: 12mm 0 10mm; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  :root { color-scheme: light !important; }
   html, body { background: #fff !important; color: #000 !important; }
   .app, .ambient, .toasts { display: none !important; }
   #printout { display: block !important; }
