@@ -63,13 +63,41 @@ function firstName(name) {
 
 /* ================================================================ state */
 
-const S = { user: null, info: null, records: null, users: null, dirty: false };
+const S = { user: null, info: null, records: null, users: null, dirty: false, loadedAt: 0 };
+
+// Each request to the Google script takes 2–4 s, so the last answer is kept on this device and shown at once;
+// a fresh copy is fetched in the background. Cleared on sign out.
+const CACHE = 'cns.cache';
+function saveCache() {
+  const c = conn.get();
+  if (!c || c.demo || !S.user) return;
+  try { localStorage.setItem(CACHE, JSON.stringify({ email: c.email, user: S.user, info: S.info, records: S.records })); } catch {}
+}
+function readCache(email) {
+  try { const x = JSON.parse(localStorage.getItem(CACHE)); return x && x.email === email ? x : null; } catch { return null; }
+}
+function dropCache() { try { localStorage.removeItem(CACHE); } catch {} }
+
+function takeList(r) {
+  S.records = r.records.sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  S.info = r.info;
+  S.loadedAt = Date.now();
+  saveCache();
+}
 
 async function load(force = false) {
   if (S.records && !force) return;
-  const r = await call('list');
-  S.records = r.records.sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
-  S.info = r.info;
+  takeList(await call('list'));
+}
+
+/** Shows what we have now; fetches a fresh list in the background and redraws if it changed. */
+function revalidate(redraw) {
+  if (Date.now() - S.loadedAt < 3000) return;  // just loaded
+  const hash = location.hash, before = JSON.stringify([S.records, S.info]);
+  call('list').then(r => {
+    takeList(r);
+    if (location.hash === hash && !S.dirty && JSON.stringify([S.records, S.info]) !== before) redraw();
+  }).catch(() => { /* keep showing the saved copy */ });
 }
 
 /* ================================================================ theme */
@@ -183,14 +211,16 @@ async function signIn() {
   const btn = $('#signin button[type=submit]');
   if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
   try {
-    const r = await call('login');
+    // Both requests at once: about half the wait of asking one after the other
+    const [r, list] = await Promise.all([call('login'), call('list').catch(() => null)]);
     S.user = r.user; S.info = r.info; S.records = null;
+    if (list) takeList(list);
     shell();
     if (!location.hash || location.hash === '#' ) location.hash = '#/';
     await route();
   } catch (err) {
     const c = conn.get();
-    if (c?.demo) conn.set(null); else conn.clear();
+    if (c?.demo) conn.set(null); else { conn.clear(); dropCache(); }
     renderSignIn(err.message);
   }
 }
@@ -198,8 +228,8 @@ async function signIn() {
 /* ================================================================ home */
 
 async function renderHome() {
-  view().innerHTML = `<div class="page"><div class="skeleton"></div></div>`;
-  await load(true);
+  if (S.records) revalidate(renderHome);
+  else { view().innerHTML = `<div class="page"><div class="skeleton"></div></div>`; await load(true); }
   const u = S.user, info = S.info;
   const role = u.role;
   const recs = S.records;
@@ -448,6 +478,7 @@ function drawOral(st, canEdit) {
       S.dirty = false;
       const i = S.records.findIndex(x => x.id === r.record.id);
       if (i >= 0) S.records[i] = r.record; else S.records.unshift(r.record);
+      saveCache();
       toast(rec ? 'Changes saved to the masterfile.' : 'Submitted to the masterfile.', 'good');
       if (!rec) { history.replaceState(null, '', '#/oral/' + encodeURIComponent(r.record.id)); lastHash = location.hash; }
       drawOral({ rec: r.record, mode: 'view', draft: structuredClone(r.record) }, canEdit);
@@ -506,8 +537,8 @@ function printRecord(r) {
 
 async function renderMasterfile() {
   if (S.user.role !== 'Admin') { location.hash = '#/'; return; }
-  view().innerHTML = `<div class="page"><div class="skeleton"></div></div>`;
-  await load(true);
+  if (S.records) revalidate(renderMasterfile);
+  else { view().innerHTML = `<div class="page"><div class="skeleton"></div></div>`; await load(true); }
   const recs = S.records;
   const byRes = {};
   recs.forEach(r => { const k = r.resident.trim(); (byRes[k] ||= { name: k, year: r.yearLevel, n: 0, sum: 0, lo: 101, hi: -1 }); const b = byRes[k]; b.n++; b.sum += Number(r.total); b.lo = Math.min(b.lo, r.total); b.hi = Math.max(b.hi, r.total); b.year = r.yearLevel || b.year; });
@@ -665,6 +696,7 @@ function renderSettings() {
   }));
   $('#signout').addEventListener('click', () => {
     if (c.demo) conn.set(null); else conn.clear();
+    dropCache();
     S.user = null; S.records = null; location.hash = '#/'; shell(); renderSignIn();
   });
   $('#resetDemo')?.addEventListener('click', () => { try { localStorage.removeItem('cns.demo'); } catch {} startDemo(S.user.role); S.records = null; toast('Demo cleared.'); });
@@ -696,7 +728,19 @@ async function start() {
   window.addEventListener('afterprint', () => { $('#printout').innerHTML = ''; });
   const c = conn.get();
   document.getElementById('boot')?.remove();
-  if (c && c.email && c.code) {
+  const cached = c && !c.demo && c.email && c.code ? readCache(c.email) : null;
+  if (cached) {
+    // Open instantly from this device's saved copy, then check the sign-in and refresh in the background
+    S.user = cached.user; S.info = cached.info; S.records = cached.records;
+    shell();
+    route();
+    call('login').then(r => {
+      S.user = r.user; S.info = Object.assign({}, S.info, r.info);
+      saveCache(); shell();
+    }).catch(err => {
+      if (/do not match/.test(err.message)) { dropCache(); conn.clear(); S.user = null; S.records = null; shell(); renderSignIn(err.message); }
+    });
+  } else if (c && c.email && c.code) {
     view().innerHTML = `<div class="page"><div class="skeleton"></div></div>`;
     await signIn();
   } else {
