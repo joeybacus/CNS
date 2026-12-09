@@ -1,0 +1,34 @@
+/* Print: only the paper form (#print) — laid out like the PNA Oral Examination sheet, to be signed. */
+@media print {
+  @page { size: A4 portrait; margin: 12mm 12mm 10mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .app, .ambient, .toasts { display: none !important; }
+  #printout { display: block !important; }
+}
+
+.paper { font: 8.4pt/1.25 Arial, Helvetica, sans-serif; color: #000; }
+.paper__head { text-align: left; margin-bottom: 9pt; font-size: 9.5pt; line-height: 1.3; }
+.paper__org { font-weight: 700; font-size: 10.5pt; }
+.paper__ident { display: flex; justify-content: space-between; gap: 12pt; font-size: 9.5pt; margin: 6pt 0 8pt; }
+.paper__ident u { text-decoration: none; border-bottom: .8pt solid #000; padding: 0 4pt; display: inline-block; min-width: 60pt; }
+.paper__instr { margin: 0 0 8pt; font-size: 8.6pt; }
+.paper__table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.paper__table th, .paper__table td { border: .7pt solid #555; padding: 2.5pt 3pt; vertical-align: top; }
+.paper__table th { background: #d9d9d9; font-weight: 700; text-align: center; vertical-align: middle; font-size: 8.4pt; }
+.paper__table td { text-align: center; font-size: 7.6pt; }
+.paper__table td.c0, .paper__table th.c0 { width: 17%; text-align: left; }
+.paper__table td.c0 { font-size: 8pt; }
+.paper__table .cs { width: 7%; text-align: center; vertical-align: middle; background: #f2f2f2; font-size: 10pt; }
+.paper__table td.picked { background: #dcdcdc; outline: 1.6pt solid #000; outline-offset: -2.2pt; }
+.paper__table td.picked b::before { content: '✓ '; }
+.paper__table tr { break-inside: avoid; }
+.paper__table tr.tot td { background: #eee; text-align: left; font-size: 9.5pt; }
+.paper__table tr.tot td.cs { text-align: center; font-size: 11pt; }
+.paper__comments { margin-top: 10pt; font-size: 9pt; break-inside: avoid; }
+.paper__lines { margin-top: 3pt; min-height: 46pt; white-space: pre-wrap; line-height: 16pt;
+  background-image: linear-gradient(#000 .6pt, transparent .6pt); background-size: 100% 16pt; background-position: 0 15pt; }
+.paper__sign { margin-top: 16pt; font-size: 9.5pt; break-inside: avoid; }
+.paper__sign .sigline { display: inline-block; width: 170pt; border-bottom: .8pt solid #000; }
+.paper__signname { margin: 3pt 0 0 118pt; font-weight: 700; }
+.paper__foot { margin-top: 14pt; text-align: center; font-size: 7.5pt; color: #333; }
+.paper__foot span { color: #777; font-size: 6.5pt; }
