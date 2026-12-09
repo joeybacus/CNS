@@ -286,14 +286,72 @@ async function renderHome() {
           ${role === 'Admin' && info.masterUrl ? `<a class="btn ghost small" href="${esc(info.masterUrl)}" target="_blank" rel="noopener">${icon('table')} Masterfile</a>` : ''}
         </div>
       </div>
-      ${recs.length > 5 ? `<input class="search" id="q" type="search" placeholder="Search by resident, evaluator or date">` : ''}
-      <div class="list" id="list">${recordRows(recs)}</div>
+      ${recs.length ? filterBar() : ''}
+      <div class="list" id="list">${recordRows(applyFilter(recs))}</div>
     </section>
   </div>`;
-  $('#q')?.addEventListener('input', e => {
-    const q = e.target.value.toLowerCase();
-    $('#list').innerHTML = recordRows(recs.filter(r => [r.resident, r.evaluator, r.date, r.yearLevel, prettyDate(r.date)].join(' ').toLowerCase().includes(q)));
+  wireFilters(recs);
+}
+
+/* ---------------------------------------------------------------- list filters (kept while you move around) */
+
+const F0 = { name: '', sheet: '', year: '', from: '', to: '' };
+S.filter = { ...F0 };
+
+function filterBar() {
+  const f = S.filter;
+  return `
+  <div class="filters" id="filters">
+    <label class="field f-name"><span>Name</span>
+      <input id="fName" type="search" placeholder="Resident or evaluator" value="${esc(f.name)}"></label>
+    <label class="field"><span>Grading sheet</span>
+      <select id="fSheet"><option value="">All sheets</option>
+        ${SHEETS.map(x => `<option value="${x.key}" ${f.sheet === x.key ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></label>
+    <label class="field"><span>Year level</span>
+      <select id="fYear"><option value="">All years</option>
+        ${YEAR_LEVELS.map(y => `<option ${f.year === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></label>
+    <label class="field"><span>From</span><input id="fFrom" type="date" value="${esc(f.from)}"></label>
+    <label class="field"><span>To</span><input id="fTo" type="date" value="${esc(f.to)}"></label>
+  </div>
+  <div class="filters__foot"><span class="muted small" id="fCount"></span>
+    <button class="btn ghost small" id="fClear" type="button">Clear filters</button></div>`;
+}
+
+function applyFilter(recs) {
+  const f = S.filter;
+  const words = f.name.toLowerCase().split(/\s+/).filter(Boolean);
+  return recs.filter(r => {
+    if (f.sheet && (r.form || 'oral') !== f.sheet) return false;
+    if (f.year && r.yearLevel !== f.year) return false;
+    if (f.from && r.date < f.from) return false;
+    if (f.to && r.date > f.to) return false;
+    if (words.length) {
+      const hay = (r.resident + ' ' + r.evaluator).toLowerCase();
+      if (!words.every(w => hay.includes(w))) return false;
+    }
+    return true;
   });
+}
+
+function wireFilters(recs) {
+  const box = $('#filters');
+  if (!box) return;
+  const show = () => {
+    const shown = applyFilter(recs);
+    const on = Object.keys(F0).some(k => S.filter[k]);
+    $('#list').innerHTML = on && !shown.length && recs.length
+      ? `<div class="card empty"><p>No evaluations match these filters.</p></div>` : recordRows(shown);
+    $('#fCount').textContent = on ? `Showing ${shown.length} of ${recs.length}` : `${recs.length} evaluation${recs.length === 1 ? '' : 's'}`;
+    $('#fClear').hidden = !on;
+  };
+  const ids = { fName: 'name', fSheet: 'sheet', fYear: 'year', fFrom: 'from', fTo: 'to' };
+  Object.entries(ids).forEach(([id, k]) => $('#' + id).addEventListener('input', e => { S.filter[k] = e.target.value.trim(); show(); }));
+  $('#fClear').addEventListener('click', () => {
+    S.filter = { ...F0 };
+    Object.keys(ids).forEach(id => { $('#' + id).value = ''; });
+    show();
+  });
+  show();
 }
 
 function recordRows(recs) {
@@ -305,7 +363,7 @@ function recordRows(recs) {
       <span class="rec__score ${scoreClass(r.total)}"><b>${fmt(r.total)}</b><small>/100</small></span>
       <span class="rec__main">
         <b>${esc(r.resident)}</b>
-        <small>${esc(r.yearLevel)} · Oral Examination · ${esc(prettyDate(r.date))}</small>
+        <small>${esc(r.yearLevel)} · ${esc((SHEETS.find(x => x.key === (r.form || 'oral')) || SHEETS[0]).title)} · ${esc(prettyDate(r.date))}</small>
         <small class="muted">Evaluator: ${esc(r.evaluator)}${r.source === 'Google Form' ? ' · via Google Form' : ''}${r.editedAt ? ' · edited' : ''}</small>
       </span>
       <span class="rec__go">${icon('back', 'flip')}</span>
@@ -479,6 +537,8 @@ function drawOral(st, canEdit) {
       const i = S.records.findIndex(x => x.id === r.record.id);
       if (i >= 0) S.records[i] = r.record; else S.records.unshift(r.record);
       saveCache();
+      // Update the consultant's and resident's own Google Sheets in the background (no waiting here)
+      if (!conn.get()?.demo) call('syncOwn', { id: r.record.id, prevResident: rec && rec.resident !== r.record.resident ? rec.resident : '' }).catch(() => {});
       toast(rec ? 'Changes saved to the masterfile.' : 'Submitted to the masterfile.', 'good');
       if (!rec) { history.replaceState(null, '', '#/oral/' + encodeURIComponent(r.record.id)); lastHash = location.hash; }
       drawOral({ rec: r.record, mode: 'view', draft: structuredClone(r.record) }, canEdit);

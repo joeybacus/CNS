@@ -312,3 +312,12 @@ input:disabled, select:disabled, textarea:disabled { opacity: 1; background: tra
 @media (max-width: 760px) { .toasts { bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 90px); } }
 
 #printout { display: none; }
+
+/* list filters */
+.filters { display: grid; grid-template-columns: 2fr 1.3fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.filters input, .filters select { min-height: 40px; }
+.filters__foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; min-height: 34px; }
+@media (max-width: 760px) {
+  .filters { grid-template-columns: 1fr 1fr; }
+  .filters .f-name { grid-column: 1 / -1; }
+}

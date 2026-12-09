@@ -2,8 +2,10 @@
 
 A website for grading neurology residents. Consultants fill in score sheets on the website (or a Google Form),
 and every grade goes into the **Masterfile** Google Sheet, where the program sees every consultant's grades.
-Anyone who wants their own Google Sheet clicks **My Google Sheet** on the website: it is made the first time and
-refreshed from the masterfile on every click (consultants get the grades they gave, residents the grades they received).
+Anyone who wants their own Google Sheet clicks **My Google Sheet** on the website once to make it. From then on it
+updates by itself a few seconds after every new or changed grade (website or Google Form). Consultants get the grades
+they gave, residents the grades they received. The evaluations list can be filtered by name, grading sheet, year
+level and date range.
 
 Built like Life Dashboard (same look, plain HTML/CSS/JS, no build step, hosted free on GitHub Pages),
 started fresh: no workouts, to-do list or neurology panel.
@@ -63,7 +65,9 @@ Drive folder "CNS Grading Sheets"
 
 Saving only writes the masterfile, so it stays fast and is the single source of truth. A person's own sheet is
 made only when they click **My Google Sheet**, is shared with them as **view only**, and is rewritten from the
-masterfile each time they click it (so it never drifts).
+masterfile after each of their grades is saved (and whenever they click the button), so it never drifts.
+View only applies to the sheet itself: consultants still change their grades on the website, because the script
+writes for them as the masterfile's owner.
 
 ### Set up the Google side (once, about 10 minutes)
 
@@ -86,7 +90,7 @@ The form has the same 10 criteria (each choice shows its score), the resident's 
 It collects the respondent's verified Google email, so the script knows which consultant answered:
 
 - The answer is written to the **Masterfile**, exactly like a website submission (Source = "Google Form"),
-  and shows up in own sheets the next time someone clicks **My Google Sheet**.
+  and the consultant's and resident's own sheets update right after.
 - Editing a form response later updates the same row.
 - A form grade can also be changed or printed on the website.
 - A consultant whose email isn't in the Users tab is still recorded, marked "(not in Users tab)".

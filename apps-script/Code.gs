@@ -4,8 +4,8 @@
  * This script lives in the MASTERFILE Google Sheet. It:
  *   • keeps the Users tab (consultants, residents, admins) and their access codes,
  *   • writes every evaluation to the masterfile (the one true record),
- *   • on request ("My Google Sheet" on the website) builds or refreshes a person's own Google Sheet
- *     (in the "CNS Grading Sheets" Drive folder) from the masterfile,
+ *   • on request ("My Google Sheet" on the website) builds a person's own Google Sheet
+ *     (in the "CNS Grading Sheets" Drive folder); after that it is updated after every new or changed grade,
  *   • answers the CNS website (Web App), and
  *   • builds the Google Form version of each grading sheet and syncs its answers the same way.
  *
@@ -17,7 +17,7 @@
  * After changing this code: Deploy → Manage deployments → Edit → Version: New version → Deploy.
  */
 
-const SCRIPT_VERSION = 2; // 2: own sheets are made and refreshed on request only (saves touch the masterfile alone)
+const SCRIPT_VERSION = 3; // 2: own sheets made on request; 3: existing own sheets update after every grade (in the background)
 const YEAR_LEVELS = ['1st year', '2nd year', '3rd year', '4th year'];
 const ROLES = ['Admin', 'Consultant', 'Resident'];
 
@@ -127,6 +127,13 @@ function handle_(body) {
       try { return { ok: true, record: saveOral_(body.record || {}, user, 'Website') }; }
       finally { lock.releaseLock(); }
     }
+    if (action === 'syncOwn') {
+      // Sent by the website right after a save, without waiting for it: brings the existing own sheets up to date.
+      if (user.role === 'Resident') return { ok: false, error: 'Residents cannot grade.' };
+      const lock = LockService.getScriptLock(); lock.waitLock(30000);
+      try { return { ok: true, updated: syncOwnSheets_(body.id, body.prevResident) }; }
+      finally { lock.releaseLock(); }
+    }
     if (action === 'users') {
       if (!isAdmin) return { ok: false, error: 'Admins only.' };
       return { ok: true, users: allUsers_().map(u => Object.assign(publicUser_(u, true), { code: u.code })) };
@@ -216,6 +223,26 @@ function ownRows_(u) {
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, ORAL_HEAD.length).getValues().filter(r => r[COL.id]);
   if (u.role === 'Resident') return rows.filter(r => nameKey_(r[COL.resident]) === nameKey_(u.name));
   return rows.filter(r => String(r[COL.email]).toLowerCase() === u.email);
+}
+
+/**
+ * After a grade is saved: rewrites the own sheets that already exist for the evaluator and the resident
+ * (and the previous resident, if the name was changed). People who never opened "My Google Sheet" have none.
+ */
+function syncOwnSheets_(id, prevResident) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.oral);
+  let row = null;
+  if (id && sh.getLastRow() > 1) {
+    const data = sh.getRange(2, 1, sh.getLastRow() - 1, ORAL_HEAD.length).getValues();
+    for (let i = 0; i < data.length; i++) if (String(data[i][COL.id]) === String(id)) { row = data[i]; break; }
+  }
+  if (!row) return 0;
+  const users = allUsers_();
+  const keys = [nameKey_(row[COL.resident]), nameKey_(prevResident)].filter(Boolean);
+  const email = String(row[COL.email]).toLowerCase();
+  const who = users.filter(u => u.sheetId && (u.email === email || (u.role === 'Resident' && keys.indexOf(nameKey_(u.name)) >= 0)));
+  who.forEach(u => { try { refreshOwnSheet_(u); } catch (e) { console.warn('Own sheet of ' + u.email + ': ' + e); } });
+  return who.length;
 }
 
 function ensureOwnSheet_(u) {
@@ -314,7 +341,7 @@ function saveOral_(rec, user, source, responseId) {
     total, String(rec.comments || ''), old ? old[COL.source] : source, old ? now : '', old ? old[COL.response] : (responseId || ''),
   ]);
 
-  // Only the masterfile is written here; own sheets copy from it when someone opens "My Google Sheet".
+  // Only the masterfile is written here; existing own sheets are updated just after (syncOwnSheets_).
   if (rowIdx > 0) master.getRange(rowIdx, 1, 1, row.length).setValues([row]);
   else master.appendRow(row);
   return rowToRecord_(row);
@@ -358,7 +385,7 @@ function createOralExamForm() {
   safeToast_('Google Form created. Its link is in the Settings tab.');
 }
 
-const FORM_THANKS = 'Thank you. The grade is saved to the CNS masterfile. You can see it on the CNS website and in your own Google Sheet ("My Google Sheet").';
+const FORM_THANKS = 'Thank you. The grade is saved to the CNS masterfile and your own Google Sheet. You can also see and change it on the CNS website.';
 
 /** Run once after updating to script version 2: brings the existing form's wording in line (grades go to the masterfile). */
 function refreshFormText() {
@@ -383,8 +410,20 @@ function onOralFormSubmit(e) {
   let user = findUser_(email);
   if (!user) user = { name: (email || 'Unknown') + ' (not in Users tab)', email: email, role: 'Consultant' };
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
-  try { saveOral_(rec, user, 'Google Form', resp.getId()); }
+  try {
+    const before = rowByResponse_(resp.getId());
+    const saved = saveOral_(rec, user, 'Google Form', resp.getId());
+    syncOwnSheets_(saved.id, before ? before[COL.resident] : '');
+  }
   finally { lock.releaseLock(); }
+}
+
+function rowByResponse_(responseId) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TAB.oral);
+  if (!sh || sh.getLastRow() < 2) return null;
+  const data = sh.getRange(2, 1, sh.getLastRow() - 1, ORAL_HEAD.length).getValues();
+  for (let i = 0; i < data.length; i++) if (data[i][COL.response] === responseId) return data[i];
+  return null;
 }
 
 function ORAL_TEXTS_() {
