@@ -1,6 +1,6 @@
 // Talks to the Apps Script Web App in the masterfile — or, in demo mode, to a pretend one in this browser.
-import { ORAL_EXAM, totalOf } from './forms/oral-exam.js';
-import { YEAR_LEVELS } from './forms/registry.js';
+import { ORAL_EXAM, totalOf } from './forms/oral-exam.js?v=5';
+import { YEAR_LEVELS } from './forms/registry.js?v=5';
 
 const KEY = 'cns.conn';
 const DEMO_KEY = 'cns.demo';

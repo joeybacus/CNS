@@ -1,6 +1,6 @@
-import { call, conn, takeSetupLink, makeSetupLink, startDemo, localDate, newId } from './api.js';
-import { ORAL_EXAM, totalOf, countDone, fmt } from './forms/oral-exam.js';
-import { SHEETS, YEAR_LEVELS } from './forms/registry.js';
+import { call, conn, takeSetupLink, makeSetupLink, startDemo, localDate, newId } from './api.js?v=5';
+import { ORAL_EXAM, totalOf, countDone, fmt } from './forms/oral-exam.js?v=5';
+import { SHEETS, YEAR_LEVELS } from './forms/registry.js?v=5';
 
 /* ================================================================ tiny helpers */
 
